@@ -1,0 +1,41 @@
+name: Release StayAwake
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build arm64 StayAwake.app
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG_NAME#v}"
+          mkdir -p StayAwake.app/Contents/MacOS
+          cp Info.plist StayAwake.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" StayAwake.app/Contents/Info.plist
+          swiftc -O -whole-module-optimization -target arm64-apple-macos13.0 \
+            -framework Cocoa -framework IOKit main.swift \
+            -o StayAwake.app/Contents/MacOS/StayAwake
+          strip -x StayAwake.app/Contents/MacOS/StayAwake
+          codesign --force --deep --sign - StayAwake.app
+          ditto -c -k --sequesterRsrc --keepParent StayAwake.app "StayAwake-${VERSION}-macos-arm64.zip"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG_NAME#v}"
+          gh release create "$TAG_NAME" "StayAwake-${VERSION}-macos-arm64.zip" \
+            --title "StayAwake $TAG_NAME" \
+            --generate-notes
